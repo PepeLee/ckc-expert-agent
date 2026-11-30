@@ -107,6 +107,7 @@
     <div class="row">
       <input id="text" value="分析报告.pdf" />
       <button id="send">发消息给宿主（{message, files, ...}）</button>
+      <button id="trace-end">对话结束（{traceId, sessionId, ...}）</button>
     </div>
     <div id="log"></div>
 
@@ -225,6 +226,24 @@
             '*',
           );
           log('out', '消息（发给宿主）', msg);
+        });
+
+        // ---- 对话结束（固定协议 drawer-trace-end）：模拟智能体每次对话结束时发给宿主 ----
+        // payload：traceId（本次对话 id）、sessionId（当前会话 id）、message（选填）及其它扩展字段（原样透传）
+        var traceSeq = 0;
+        document.getElementById('trace-end').addEventListener('click', function () {
+          traceSeq += 1;
+          var payload = {
+            traceId: 'trace-' + Date.now() + '-' + traceSeq,
+            sessionId: sessionId, // 当前会话的 id
+            message: '对话结束', // 选填
+            ts: Date.now(), // 其它附带字段，原样透传（扩展用）
+          };
+          parent.postMessage(
+            { source: 'ckc-expert-agent', type: 'drawer-trace-end', payload: payload },
+            '*',
+          );
+          log('out', 'drawer-trace-end（对话结束，发给宿主）', payload);
         });
 
         // ---- 会话状态（固定协议 drawer-session-state）：上报当前 agent 是否处于正在会话状态 ----

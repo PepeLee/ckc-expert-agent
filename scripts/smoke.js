@@ -203,7 +203,7 @@ const drawer = createDrawer({
   sessionId: 'sess-01',
 });
 
-// 收发消息统一走 DrawerHandle 固定方法（sendMessage / receiveMessage / receiveSessionId / onVisibilityChange）
+// 收发消息统一走 DrawerHandle 固定方法（sendMessage / receiveMessage / receiveSessionId / receiveTraceEnd / onVisibilityChange）
 const gotMessages = [];
 const gotSessionIds = [];
 const gotVisibility = [];
@@ -436,6 +436,64 @@ dispatchWindowMessage(
   { source: 'ckc-expert-agent', type: 'drawer-session', payload: 'sess-gen-01' },
 );
 assert.strictEqual(gotSessionIds.length, 1, '非法消息不应派发给 receiveSessionId');
+
+// receiveTraceEnd（接收对话结束通知）：只接受本抽屉 iframe 发来的 drawer-trace-end
+// payload 为 {traceId, sessionId, message?, ...其它附带字段}
+const gotTraces = [];
+const offTrace = drawer.receiveTraceEnd((payload) => gotTraces.push(payload));
+const tracePayload = {
+  traceId: 'trace-01',
+  sessionId: 'sess-gen-01',
+  message: '分析完成', // 可选文本
+  score: 95, // 其它附带字段，原样透传
+};
+dispatchWindowMessage(frame.contentWindow, {
+  source: 'ckc-expert-agent',
+  type: 'drawer-trace-end',
+  payload: tracePayload,
+});
+assert.deepStrictEqual(gotTraces, [tracePayload], '对话结束数据应原样派发给 receiveTraceEnd');
+
+// 非法 payload / 其他来源 / 非 drawer-trace-end 类型：一律丢弃（traceId / sessionId 必须为非空字符串）
+dispatchWindowMessage(frame.contentWindow, {
+  source: 'ckc-expert-agent',
+  type: 'drawer-trace-end',
+  payload: { sessionId: 's1' }, // 缺 traceId
+});
+dispatchWindowMessage(frame.contentWindow, {
+  source: 'ckc-expert-agent',
+  type: 'drawer-trace-end',
+  payload: { traceId: 't1' }, // 缺 sessionId
+});
+dispatchWindowMessage(frame.contentWindow, {
+  source: 'ckc-expert-agent',
+  type: 'drawer-trace-end',
+  payload: { traceId: '', sessionId: 's1' }, // traceId 空串
+});
+dispatchWindowMessage(frame.contentWindow, {
+  source: 'ckc-expert-agent',
+  type: 'drawer-trace-end',
+  payload: { traceId: 1, sessionId: 's1' }, // traceId 非字符串
+});
+dispatchWindowMessage(frame.contentWindow, {
+  source: 'other',
+  type: 'drawer-trace-end',
+  payload: tracePayload,
+});
+dispatchWindowMessage(
+  {},
+  { source: 'ckc-expert-agent', type: 'drawer-trace-end', payload: tracePayload },
+);
+assert.strictEqual(gotTraces.length, 1, '非法消息不应派发给 receiveTraceEnd');
+
+// 取消监听后不再收到
+offTrace();
+dispatchWindowMessage(frame.contentWindow, {
+  source: 'ckc-expert-agent',
+  type: 'drawer-trace-end',
+  payload: tracePayload,
+});
+assert.strictEqual(gotTraces.length, 1);
 
 // 右上角内置关闭图标仅是 iframe 未就绪时的兜底出口：就绪后保持隐藏，常驻关闭仍由 iframe 页 header 的关闭按钮（drawer-close）承担
 assert.strictEqual(fallbackClose.classList.contains('ckc-close--hidden'), true, '就绪后内置关闭图标保持隐藏');
@@ -1020,7 +1078,7 @@ for (const field of ['main', 'module', 'types']) {
   );
 }
 const dtsText = fs.readFileSync(path.join(__dirname, '..', pkg.types), 'utf8');
-for (const sym of ['createDrawer', 'DrawerOptions', 'DrawerHandle', 'DrawerFile']) {
+for (const sym of ['createDrawer', 'DrawerOptions', 'DrawerHandle', 'DrawerFile', 'receiveTraceEnd', 'DrawerTraceEndPayload']) {
   assert.ok(dtsText.includes(sym), `类型声明 ${pkg.types} 缺少导出 ${sym}`);
 }
 assert.ok(dtsText.includes('export declare const version'), '类型声明缺少 version 导出');

@@ -10,7 +10,7 @@
 - 抽屉固定在页面右侧，初始宽度 500px，**拖动左边框可调整宽度**（`options.resizable` 默认开启，支持鼠标和触摸；弱网/云桌面下拖拽事件丢失时自动兜底收尾，不会卡在拖拽状态）；设为 `false` 关闭拖拽调宽（不渲染拖拽把手），`setWidth()` / 全屏消息调整宽度不受影响；拖拽结束时把当前宽度是否为最大/最小值发给 iframe（`drawer-width-state`），供 iframe 同步「全屏 / 取消全屏」按钮状态
 - 抽屉本身**不带关闭按钮**：iframe 页面在自己的 header 上提供**全屏**和**关闭**按钮，通过固定协议控制抽屉——全屏按钮发 `drawer-fullscreen`（抽屉宽度变为最大值，按钮变为「取消全屏」，再点宽度变为最小值），关闭按钮发 `drawer-close`（只把抽屉**移出视口**，`transform` 平移隐藏、不销毁 iframe，**iframe 内容继续运行、仍可 postMessage，内部滚动条/表单等状态保留**）；再次点击悬浮按钮重新显示，宿主也可用 `drawer.close()` 关闭
 - iframe **未就绪**（`drawer-ready` 未收到，如智能体服务未启动、加载被拦截）期间，抽屉右上角显示**内置关闭图标（✕）**：此时 iframe 页面自己的关闭按钮不可用，用户点图标即可关闭抽屉（同 `close()`，只隐藏不销毁）；收到就绪消息后图标自动消失，关闭交还 iframe 页面 header 上的关闭按钮
-- **宿主与 iframe 的消息收发固定为协议 + 方法**：`drawer.sendMessage()` 发给 iframe（**自动打开抽屉**，未就绪自动排队、就绪后补发）、`drawer.receiveMessage()` 接收 iframe 发来的消息、`drawer.receiveSessionId()` 接收 iframe 生成的 sessionId、`drawer.onVisibilityChange()` 感知显隐（见下文「消息协议」）；宿主无需（也不应）直接使用 `postMessage` / `message` 事件
+- **宿主与 iframe 的消息收发固定为协议 + 方法**：`drawer.sendMessage()` 发给 iframe（**自动打开抽屉**，未就绪自动排队、就绪后补发）、`drawer.receiveMessage()` 接收 iframe 发来的消息、`drawer.receiveSessionId()` 接收 iframe 生成的 sessionId、`drawer.receiveTraceEnd()` 接收 iframe 每次对话结束时发来的数据（traceId 等）、`drawer.onVisibilityChange()` 感知显隐（见下文「消息协议」）；宿主无需（也不应）直接使用 `postMessage` / `message` 事件
 - 可选**遮盖层**（`options.mask`，默认不开启）：开启后抽屉打开时给左侧页面区域盖一层半透明遮罩（阻止操作宿主页）；点击遮盖层是否关闭抽屉由 `options.maskClosable` 控制（默认不关闭）
 - 可选 `options.closeSessionOnClose`（默认 `false`）：控制**关闭抽屉时是否暂停当前 agent 会话**；收到 iframe 就绪消息后随配置消息（`drawer-config`）发给 iframe，由智能体页面按此配置执行
 - 可选 `options.newSessionOnLauncherOpen`（默认 `false`）：控制**从悬浮按钮打开抽屉时是否重新开启新会话**；同样随配置消息（`drawer-config`）发给 iframe，由智能体页面结合打开方式（`openSource`）按此配置执行
@@ -46,7 +46,7 @@ npm run test:server  # 启动本地服务 http://localhost:4173
 1. 把宿主页（如 [demo.html](demo.html)）里的 `env` 临时改为 `'local'`（指向 `http://localhost:4173`）
 2. 打开 `http://localhost:4173/`，点击悬浮按钮打开抽屉
 3. 抽屉 iframe 加载 `http://localhost:4173/center/thd/chat/:agentCode[/:sessionId]?token=xxx`，由服务器命中 [test/iframe.html](test/iframe.html)
-4. 测试页加载后先发**就绪消息**（`drawer-ready`，宿主收到后才补发显隐和排队消息），并展示 URL 参数（agentCode / sessionId / token）、记录收到的显隐消息；宿主 `sendMessage` 发来的消息（`drawer-message`）测试页会回执一条消息（`drawer-message`，payload 为 `{message, files, sessionId, ...}`）给宿主页（宿主页通过 `receiveMessage` 记录，日志同步显示）；未传 `sessionId` 时测试页会生成并回传（`drawer-session`），宿主页通过 `receiveSessionId` 显示
+4. 测试页加载后先发**就绪消息**（`drawer-ready`，宿主收到后才补发显隐和排队消息），并展示 URL 参数（agentCode / sessionId / token）、记录收到的显隐消息；宿主 `sendMessage` 发来的消息（`drawer-message`）测试页会回执一条消息（`drawer-message`，payload 为 `{message, files, sessionId, ...}`）给宿主页（宿主页通过 `receiveMessage` 记录，日志同步显示）；未传 `sessionId` 时测试页会生成并回传（`drawer-session`），宿主页通过 `receiveSessionId` 显示；「对话结束」按钮模拟智能体每次对话结束发一条数据（`drawer-trace-end`，payload 为 `{traceId, sessionId, message?, ...}`），宿主页通过 `receiveTraceEnd` 接收
 5. 测试页 header 上有**会话状态**、**全屏**和**关闭**按钮：会话状态按钮模拟切换 agent 空闲/会话中并上报（`drawer-session-state`，宿主 `onVisibilityChange` 回调第二参收到），全屏按钮发 `drawer-fullscreen` 让抽屉宽度变为最大值（再点变回「取消全屏」宽度变为最小值；拖动左边框调宽后按钮状态按宽度状态消息 `drawer-width-state` 自动同步），关闭按钮发 `drawer-close` 关闭抽屉（只隐藏不销毁），可直接体验这几个消息的效果
 
 注意：`local` 域名固化为 `http://localhost:4173`，如用 `PORT` 覆盖服务端口，需同步修改组件内 `ENV_DOMAINS`。
@@ -208,6 +208,7 @@ iframe 实际加载地址：`{域名}/center/thd/chat/{options.agentCode}[/{opti
 | `sendMessage(payload)` | 向 iframe 发消息（固定协议 `drawer-message`，payload 为 `{message, files, sessionId?, directSend?}`——后两个可选：`sessionId` 用于唤起已有的 agent 会话、`directSend` 表示是否直接发送，均随消息原样传到 iframe）；**调用时自动打开抽屉**（未初始化则初始化 iframe）；iframe 就绪（`drawer-ready`）前自动排队，就绪后补发；发送失败也排队，重新就绪后补发 |
 | `receiveMessage(handler)` | 接收消息：iframe 发来业务消息（`drawer-message`，payload 为 `{message, files, sessionId?, ...其它附带字段}`）时回调，返回取消监听函数 |
 | `receiveSessionId(handler)` | 接收 sessionId：宿主未传 `options.sessionId` 时 iframe 生成并发出（`drawer-session`），宿主在此接收处理，返回取消监听函数 |
+| `receiveTraceEnd(handler)` | 接收对话结束通知：智能体每次对话结束时 iframe 发来数据（`drawer-trace-end`，payload 为 `{traceId, sessionId, message?, ...其它附带字段}`）时回调，返回取消监听函数 |
 | `onVisibilityChange(handler)` | 监听抽屉显示/隐藏变化（含 iframe 内发 `drawer-close` 触发的隐藏），返回取消监听函数；回调在显隐生效前触发（第一参为请求的显隐，第二参 `sessionActive` 为当前 iframe 的 agent 是否处于正在会话状态，由 iframe 发 `drawer-session-state` 上报），不返回值按默认直接显示/隐藏，**返回布尔值或 `Promise<boolean>` 自行控制最终显隐（`true`=显示 / `false`=隐藏）**；多个回调按注册顺序以第一个明确布尔值为准，回调抛错 / Promise 拒绝按默认处理，`destroy()` 不受控制；开启 `options.confirmOnClose` 后关闭方向由组件内置确认弹窗决定（回调返回值不控制关闭，显示方向仍可控制） |
 | `destroy()` | 彻底销毁：移除悬浮按钮和抽屉 DOM 并解绑事件 |
 
@@ -270,7 +271,7 @@ iframe 实际加载地址：`{域名}/center/thd/chat/{options.agentCode}[/{opti
 
 iframe 页面可据此同步按钮状态（如：`atMax` 为 `true` 时按钮显示「取消全屏」，否则显示「全屏」）；宽度停在中间值时两者均为 `false`。
 
-**iframe → 宿主**：iframe 内容方调用 `parent.postMessage(msg, '*')`，固定消息除第 2 条 `drawer-message`（业务消息，双向）外还有五种（其中 `drawer-fullscreen` / `drawer-close` 是**控制消息**，由组件内部消费、直接调整抽屉宽度/显隐，不派发给宿主回调）。
+**iframe → 宿主**：iframe 内容方调用 `parent.postMessage(msg, '*')`，固定消息除第 2 条 `drawer-message`（业务消息，双向）外还有六种（其中 `drawer-fullscreen` / `drawer-close` 是**控制消息**，由组件内部消费、直接调整抽屉宽度/显隐，不派发给宿主回调）。
 
 **5. 就绪消息**（`drawer-ready`）：iframe 页面**初始化完成后必须发出**（不带 payload），宿主以此判定 iframe 加载成功（**不以 `load` 事件判断**）：
 
@@ -329,6 +330,23 @@ iframe 页面可据此同步按钮状态（如：`atMax` 为 `true` 时按钮显
 ```
 
 组件内部缓存该状态，随 `drawer.onVisibilityChange(handler)` 回调的第二参 `sessionActive` 带给宿主（如宿主按会话状态决定关闭抽屉前是否弹确认框），不单独派发回调；`sessionActive` 非布尔值的消息忽略。
+
+**10. 对话结束消息**（`drawer-trace-end`）：iframe 页面在**智能体每次对话结束**时发出，payload 含本次对话 id、当前会话 id 等：
+
+```js
+{
+  source: 'ckc-expert-agent',
+  type: 'drawer-trace-end',
+  payload: {
+    traceId: 'trace-xxxxx', // 本次对话的 id（每次对话唯一，必填）
+    sessionId: 'sess-xxxxx', // 当前会话的 id（必填）
+    message: '...', // 消息文本（选填）
+    // ...其它附带字段（扩展用，原样透传）
+  }
+}
+```
+
+宿主通过 `drawer.receiveTraceEnd(handler)` 接收处理（payload 原样透传给回调）；`traceId` / `sessionId` 必须为**非空字符串**，否则整条消息丢弃。
 
 组件只接受本抽屉 `iframe.contentWindow` 发来的合规消息，其他消息一律丢弃；抽屉显隐变化由 `drawer.onVisibilityChange(handler)` 通知宿主（iframe 侧收到的仍是上面的显隐 postMessage）。
 

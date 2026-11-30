@@ -196,6 +196,32 @@ export interface DrawerSessionStateMessage {
 /** receiveSessionId 回调：接收 iframe 生成的 sessionId */
 export type DrawerSessionHandler = (sessionId: string) => void;
 
+/** receiveTraceEnd 回调收到的对话结束数据：traceId=本次对话 id，sessionId=当前会话 id，message=选填文本，其它附带字段原样透传 */
+export interface DrawerTraceEndPayload {
+  /** 本次对话的 id（每次对话唯一） */
+  traceId: string;
+  /** 当前会话的 id */
+  sessionId: string;
+  /** 消息文本（选填）：对话结束时附带的文本 */
+  message?: string;
+  /** 其它附带字段：iframe 侧自定义附加数据（扩展用），原样透传 */
+  [key: string]: any;
+}
+
+/**
+ * iframe 发给宿主的对话结束消息（type: drawer-trace-end）：
+ * 智能体每次对话结束时发出，payload 含 traceId（本次对话 id）、sessionId（当前会话 id）、message（选填）等；
+ * 宿主用 drawer.receiveTraceEnd() 接收。
+ */
+export interface DrawerTraceEndMessage {
+  source: 'ckc-expert-agent';
+  type: 'drawer-trace-end';
+  payload: DrawerTraceEndPayload;
+}
+
+/** receiveTraceEnd 回调：接收 iframe 每次对话结束时发来的数据（{traceId, sessionId, message?, ...其它附带字段}） */
+export type DrawerTraceEndHandler = (payload: DrawerTraceEndPayload) => void;
+
 /**
  * onVisibilityChange 回调：抽屉显示/隐藏变化（在显隐生效前触发，visible 为本次请求的显隐；
  * sessionActive 为当前 iframe 的 agent 是否处于正在会话状态，由 iframe 上报，未上报时为 false）。
@@ -229,6 +255,8 @@ export interface DrawerHandle {
   receiveMessage(handler: DrawerMessageHandler): () => void;
   /** 接收 sessionId：宿主未传 options.sessionId 时 iframe 生成并发出（drawer-session），宿主在此接收处理，返回取消监听函数 */
   receiveSessionId(handler: DrawerSessionHandler): () => void;
+  /** 接收对话结束通知：智能体每次对话结束时 iframe 发出（drawer-trace-end，payload 为 {traceId, sessionId, message?, ...其它附带字段}）时回调，返回取消监听函数 */
+  receiveTraceEnd(handler: DrawerTraceEndHandler): () => void;
   /** 监听抽屉显示/隐藏变化（含 iframe 内发 drawer-close 触发的隐藏），返回取消监听函数；
    *  回调在显隐生效前触发（visible 为请求的显隐，第二参 sessionActive 为当前 iframe 的 agent
    *  是否处于正在会话状态），不返回值时按默认直接显示/隐藏，
@@ -713,6 +741,7 @@ export function createDrawer(options: DrawerOptions): DrawerHandle {
   const pendingMessages: DrawerMessage[] = [];
   const messageHandlers = new Set<DrawerMessageHandler>();
   const sessionHandlers = new Set<DrawerSessionHandler>();
+  const traceEndHandlers = new Set<DrawerTraceEndHandler>();
   const visibilityHandlers = new Set<DrawerVisibilityHandler>();
 
   /** 设置抽屉宽度（px，自动限制在 min/max 之间），drawer-fullscreen 与 handle.setWidth 共用 */
@@ -722,8 +751,9 @@ export function createDrawer(options: DrawerOptions): DrawerHandle {
   };
 
   // 宿主 ↔ iframe 消息固定为 drawer-visibility-change / drawer-config / drawer-width-state /
-  // drawer-message（双向）/ drawer-ready / drawer-session / drawer-session-state / drawer-fullscreen / drawer-close 九种，
-  // 宿主统一用 sendMessage / receiveMessage / receiveSessionId / onVisibilityChange 收发，不直接使用 postMessage / message 事件。
+  // drawer-message（双向）/ drawer-ready / drawer-session / drawer-session-state / drawer-trace-end /
+  // drawer-fullscreen / drawer-close 十种，
+  // 宿主统一用 sendMessage / receiveMessage / receiveSessionId / receiveTraceEnd / onVisibilityChange 收发，不直接使用 postMessage / message 事件。
   // 这里只接受本抽屉 iframe 发来的合规消息，其余一律丢弃。
   const onWindowMessage = (e: MessageEvent): void => {
     if (!frame || e.source !== frame.contentWindow) return;
@@ -754,6 +784,19 @@ export function createDrawer(options: DrawerOptions): DrawerHandle {
       const sessionId = data.payload;
       if (typeof sessionId !== 'string' || sessionId === '') return;
       for (const handler of [...sessionHandlers]) handler(sessionId);
+    } else if (data.type === 'drawer-trace-end') {
+      // iframe 发来的对话结束通知：{traceId, sessionId, message?, ...其它附带字段}，校验后原样派发给 receiveTraceEnd
+      const trace = data.payload as Partial<DrawerTraceEndPayload> | null;
+      if (
+        !trace ||
+        typeof trace.traceId !== 'string' ||
+        trace.traceId === '' ||
+        typeof trace.sessionId !== 'string' ||
+        trace.sessionId === ''
+      ) {
+        return;
+      }
+      for (const handler of [...traceEndHandlers]) handler(trace as DrawerTraceEndPayload);
     } else if (data.type === 'drawer-session-state') {
       // iframe 上报 agent 会话状态（是否正在会话）：只缓存，随 onVisibilityChange 回调第二参带给宿主
       const active = data.sessionActive;
@@ -1293,6 +1336,12 @@ export function createDrawer(options: DrawerOptions): DrawerHandle {
         sessionHandlers.delete(handler);
       };
     },
+    receiveTraceEnd: (handler: DrawerTraceEndHandler): (() => void) => {
+      traceEndHandlers.add(handler);
+      return () => {
+        traceEndHandlers.delete(handler);
+      };
+    },
     onVisibilityChange: (handler: DrawerVisibilityHandler): (() => void) => {
       visibilityHandlers.add(handler);
       return () => {
@@ -1317,6 +1366,7 @@ export function createDrawer(options: DrawerOptions): DrawerHandle {
       window.removeEventListener('message', onWindowMessage);
       messageHandlers.clear();
       sessionHandlers.clear();
+      traceEndHandlers.clear();
       visibilityHandlers.clear();
       pendingMessages.length = 0;
       launcherHost?.remove();
