@@ -31,7 +31,7 @@
       z-index: 99999 的元素
     </div>
 
-    <h4 style="margin: 24px 0 8px">宿主收到的消息（receiveMessage / onVisibilityChange）：</h4>
+    <h4 style="margin: 24px 0 8px">宿主收到的消息（receiveMessage / receiveSessionId / receiveTraceEnd / onVisibilityChange）：</h4>
     <div
       id="msg-log"
       style="font-family: Consolas, monospace; font-size: 12px; border-top: 1px solid #eee; padding-top: 8px; max-height: 240px; overflow: auto"
@@ -61,7 +61,7 @@
         minWidth: 400
       });
 
-      // 收发消息统一走 DrawerHandle 固定方法（sendMessage / receiveMessage / receiveSessionId / onVisibilityChange），
+      // 收发消息统一走 DrawerHandle 固定方法（sendMessage / receiveMessage / receiveSessionId / receiveTraceEnd / onVisibilityChange），
       // 宿主不需要（也不建议）直接使用 window.postMessage / message 事件
       function logMsg(text) {
         console.log('[host]', text);
@@ -80,6 +80,11 @@
       // 接收 iframe 生成的 sessionId（未传 options.sessionId 时 iframe 生成并发出）
       drawer.receiveSessionId(function (sessionId) {
         logMsg('收到 sessionId: ' + sessionId);
+      });
+
+      // 接收对话结束通知（智能体每次对话结束时发来 {traceId, sessionId, message?, ...其它附带字段}）
+      drawer.receiveTraceEnd(function (data) {
+        logMsg('对话结束: ' + JSON.stringify(data));
       });
 
       // 抽屉显隐变化（含抽屉内关闭按钮触发的隐藏）
